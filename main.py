@@ -160,6 +160,44 @@ def run_gui(extra_paths=None):
 def main():
     check_python()
 
+    # ── 특수 플래그 (CLI보다 먼저 처리) ───────────────────────
+    args_lower = [a.lower() for a in sys.argv[1:]]
+
+    # --uninstall : GUI 언인스톨러 실행
+    if "--uninstall" in args_lower:
+        try:
+            from utils.uninstaller import run_gui_uninstall, run_silent_uninstall
+            silent = "--silent" in args_lower
+            if silent:
+                sys.exit(run_silent_uninstall())
+            else:
+                sys.exit(run_gui_uninstall())
+        except Exception as e:
+            print(f"[오류] 언인스톨러 실행 실패: {e}")
+            sys.exit(1)
+
+    # --register-menu : 우클릭 메뉴 등록 (주로 EXE 모드에서 install_exe.bat 호출)
+    if "--register-menu" in args_lower:
+        try:
+            from utils.registry import register_menu
+            ok, msg, _ = register_menu()
+            print(msg)
+            sys.exit(0 if ok else 1)
+        except Exception as e:
+            print(f"[오류] 메뉴 등록 실패: {e}")
+            sys.exit(1)
+
+    # --unregister-menu : 우클릭 메뉴 제거
+    if "--unregister-menu" in args_lower:
+        try:
+            from utils.registry import unregister_menu
+            ok, msg, _ = unregister_menu()
+            print(msg)
+            sys.exit(0 if ok else 1)
+        except Exception as e:
+            print(f"[오류] 메뉴 제거 실패: {e}")
+            sys.exit(1)
+
     # ── CLI 처리 ──────────────────────────────────────────────
     if len(sys.argv) > 1:
         # CLI 플래그가 있으면 CLI 모드

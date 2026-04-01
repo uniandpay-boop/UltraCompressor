@@ -3,6 +3,8 @@ UltraCompressor v3.0 - 비밀번호 강도 위젯
 실시간 강도 측정 + 시각적 피드백
 """
 
+from typing import Optional
+
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QProgressBar, QFrame,
@@ -186,9 +188,3 @@ class PasswordWidget(QWidget):
     def set_enabled(self, enabled: bool):
         self.password_edit.setEnabled(enabled)
         self.toggle_btn.setEnabled(enabled)
-
-
-try:
-    from typing import Optional
-except ImportError:
-    pass

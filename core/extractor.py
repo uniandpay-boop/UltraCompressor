@@ -6,6 +6,7 @@ UltraCompressor v3.0 - 멀티포맷 압축 해제 엔진
 
 import os
 import io
+import struct
 import zipfile
 import tarfile
 import gzip
@@ -425,9 +426,7 @@ class MultiFormatExtractor:
                 if len(sig) < 4:
                     break
                 if sig == b'ALZ\x02':  # 로컬 파일 헤더
-                    fn_len = struct.unpack_from('<H', f.read(2))[0] \
-                        if hasattr(self, '_import_struct') else \
-                        int.from_bytes(f.read(2), 'little')
+                    fn_len = struct.unpack('<H', f.read(2))[0]
                     fn    = f.read(fn_len).decode('cp949', errors='replace')
                     attrs = f.read(13)  # 기타 속성
                     size  = int.from_bytes(attrs[4:8], 'little') \
@@ -494,8 +493,6 @@ class MultiFormatExtractor:
         size    = p.stat().st_size
         return ArchiveInfo(path, fmt, [{"name": name, "size": size, "is_dir": False}])
 
-
-import struct  # _parse_alz_header에서 사용
 
 def get_supported_formats() -> Dict[str, bool]:
     return {
