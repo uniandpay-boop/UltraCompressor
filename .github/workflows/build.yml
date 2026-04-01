@@ -1,0 +1,62 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install packages
+        run: |
+          pip install pyinstaller pillow PyQt6 zstandard pycryptodome argon2-cffi py7zr pyqtgraph rarfile psutil zxcvbn
+
+      - name: Generate icon
+        run: python utils/icon_gen.py --force
+        continue-on-error: true
+
+      - name: Build EXE
+        run: |
+          python -m PyInstaller --onefile --windowed --name UltraCompressor `
+            --icon assets/icon.ico `
+            --add-data "assets;assets" `
+            --hidden-import PyQt6 --hidden-import PyQt6.QtCore `
+            --hidden-import PyQt6.QtGui --hidden-import PyQt6.QtWidgets `
+            --hidden-import zstandard --hidden-import py7zr `
+            --hidden-import rarfile --hidden-import "Crypto.Cipher.AES" `
+            --hidden-import argon2 --hidden-import psutil --hidden-import zxcvbn `
+            --hidden-import core.compressor --hidden-import core.crypto `
+            --hidden-import core.analyzer --hidden-import core.extractor `
+            --hidden-import core.checksum --hidden-import core.splitter `
+            --hidden-import core.wiper --hidden-import gui.main_window `
+            --hidden-import gui.password_widget --hidden-import gui.drop_zone `
+            --hidden-import gui.speed_graph --hidden-import gui.preview_dialog `
+            --hidden-import utils.registry --hidden-import utils.cli `
+            --hidden-import utils.thread_pool --hidden-import utils.uninstaller `
+            --noconfirm main.py
+        shell: pwsh
+
+      - name: Package release
+        run: |
+          New-Item -ItemType Directory -Force -Path release
+          Copy-Item dist\UltraCompressor.exe release\
+          Copy-Item register_menu.bat   release\ -ErrorAction SilentlyContinue
+          Copy-Item unregister_menu.bat release\ -ErrorAction SilentlyContinue
+          Copy-Item uninstall.bat       release\ -ErrorAction SilentlyContinue
+          Compress-Archive -Path release\* -DestinationPath UltraCompressor_v3.0_Windows.zip -Force
+        shell: pwsh
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: UltraCompressor-Windows
+          path: UltraCompressor_v3.0_Windows.zip
+          retention-days: 90
