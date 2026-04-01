@@ -1,0 +1,1255 @@
+"""
+UltraCompressor v3.0 - 메인 GUI 윈도우
+PyQt6 완전 다크모드 UI
+"""
+
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Optional, List
+
+from PyQt6.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QTabWidget, QLabel, QPushButton, QComboBox,
+    QCheckBox, QLineEdit, QProgressBar,
+    QFileDialog, QMessageBox, QFrame, QSplitter,
+    QTextEdit, QGroupBox, QScrollArea, QSizePolicy,
+    QApplication, QSpacerItem, QGridLayout, QSpinBox,
+    QStatusBar, QToolBar, QListWidget, QListWidgetItem,
+    QAbstractItemView, QTreeWidget, QTreeWidgetItem,
+    QMenu, QInputDialog, QSlider, QButtonGroup, QRadioButton,
+)
+from PyQt6.QtCore import (
+    Qt, QThread, pyqtSignal, pyqtSlot, QTimer, QSize,
+    QPropertyAnimation, QEasingCurve,
+)
+from PyQt6.QtGui import (
+    QFont, QColor, QPalette, QIcon, QPixmap, QPainter,
+    QLinearGradient, QBrush, QAction, QKeySequence,
+    QDragEnterEvent, QDropEvent, QCursor,
+)
+
+from gui.drop_zone       import DropZoneWidget
+from gui.speed_graph     import SpeedGraphWidget
+from gui.password_widget import PasswordWidget
+from utils.thread_pool   import (
+    CompressionWorker, DecompressionWorker, AnalysisWorker, WipeWorker
+)
+
+# ─── 색상 팔레트 ─────────────────────────────────────────────
+C = {
+    'bg'           : '#0d1117',
+    'bg_alt'       : '#161b22',
+    'bg_card'      : '#1c2128',
+    'border'       : '#30363d',
+    'accent'       : '#58a6ff',
+    'accent_hover' : '#79b8ff',
+    'success'      : '#3fb950',
+    'warning'      : '#d29922',
+    'error'        : '#f85149',
+    'text'         : '#e6edf3',
+    'text_dim'     : '#8b949e',
+    'text_muted'   : '#484f58',
+    'progress'     : '#238636',
+    'red_btn'      : '#da3633',
+    'red_hover'    : '#f85149',
+    'green_btn'    : '#238636',
+    'green_hover'  : '#2ea043',
+    'blue_btn'     : '#1f6feb',
+    'blue_hover'   : '#388bfd',
+}
+
+GLOBAL_STYLE = f"""
+QMainWindow, QWidget {{
+    background-color: {C['bg']};
+    color: {C['text']};
+    font-family: 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    font-size: 13px;
+}}
+QTabWidget::pane {{
+    border: 1px solid {C['border']};
+    border-radius: 8px;
+    background-color: {C['bg_alt']};
+}}
+QTabBar::tab {{
+    background-color: {C['bg']};
+    color: {C['text_dim']};
+    padding: 10px 20px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    font-size: 13px;
+}}
+QTabBar::tab:selected {{
+    color: {C['accent']};
+    border-bottom: 2px solid {C['accent']};
+    background-color: {C['bg_alt']};
+}}
+QTabBar::tab:hover {{ color: {C['text']}; }}
+
+QPushButton {{
+    background-color: {C['green_btn']};
+    color: {C['text']};
+    border: none;
+    border-radius: 6px;
+    padding: 9px 18px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton:hover {{ background-color: {C['green_hover']}; }}
+QPushButton:disabled {{
+    background-color: {C['bg_card']};
+    color: {C['text_muted']};
+}}
+QPushButton#btn_blue {{
+    background-color: {C['blue_btn']};
+}}
+QPushButton#btn_blue:hover {{ background-color: {C['blue_hover']}; }}
+QPushButton#btn_red {{
+    background-color: {C['red_btn']};
+}}
+QPushButton#btn_red:hover {{ background-color: {C['red_hover']}; }}
+QPushButton#btn_gray {{
+    background-color: {C['bg_card']};
+    border: 1px solid {C['border']};
+    color: {C['text_dim']};
+}}
+QPushButton#btn_gray:hover {{
+    background-color: {C['border']};
+    color: {C['text']};
+}}
+
+QComboBox {{
+    background-color: {C['bg_card']};
+    border: 1px solid {C['border']};
+    border-radius: 6px;
+    padding: 7px 12px;
+    color: {C['text']};
+}}
+QComboBox::drop-down {{ border: none; }}
+QComboBox QAbstractItemView {{
+    background-color: {C['bg_alt']};
+    color: {C['text']};
+    border: 1px solid {C['border']};
+    selection-background-color: {C['accent']};
+}}
+
+QSpinBox, QLineEdit {{
+    background-color: {C['bg_card']};
+    border: 1px solid {C['border']};
+    border-radius: 6px;
+    padding: 7px 10px;
+    color: {C['text']};
+}}
+QSpinBox:focus, QLineEdit:focus {{ border-color: {C['accent']}; }}
+
+QProgressBar {{
+    background-color: {C['bg_card']};
+    border: none;
+    border-radius: 4px;
+    height: 8px;
+    text-align: center;
+    color: {C['text']};
+    font-size: 11px;
+}}
+QProgressBar::chunk {{
+    background-color: {C['progress']};
+    border-radius: 4px;
+}}
+
+QGroupBox {{
+    border: 1px solid {C['border']};
+    border-radius: 8px;
+    margin-top: 12px;
+    padding: 8px;
+    color: {C['text_dim']};
+    font-size: 12px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 6px;
+    color: {C['accent']};
+    font-size: 12px;
+    font-weight: bold;
+}}
+
+QCheckBox {{ color: {C['text_dim']}; spacing: 6px; }}
+QCheckBox::indicator {{
+    width: 16px; height: 16px;
+    border: 1px solid {C['border']};
+    border-radius: 3px;
+    background-color: {C['bg_card']};
+}}
+QCheckBox::indicator:checked {{
+    background-color: {C['accent']};
+    border-color: {C['accent']};
+}}
+
+QTextEdit, QListWidget, QTreeWidget {{
+    background-color: {C['bg_alt']};
+    border: 1px solid {C['border']};
+    border-radius: 6px;
+    color: {C['text']};
+    font-size: 12px;
+}}
+QScrollBar:vertical {{
+    background: {C['bg']};
+    width: 8px;
+    border-radius: 4px;
+}}
+QScrollBar::handle:vertical {{
+    background: {C['border']};
+    border-radius: 4px;
+    min-height: 20px;
+}}
+QStatusBar {{
+    background-color: {C['bg_alt']};
+    color: {C['text_dim']};
+    border-top: 1px solid {C['border']};
+    padding: 2px 8px;
+    font-size: 11px;
+}}
+QLabel {{ color: {C['text_dim']}; }}
+QLabel#title_label {{
+    color: {C['text']};
+    font-size: 22px;
+    font-weight: bold;
+}}
+QLabel#section_label {{
+    color: {C['accent']};
+    font-size: 12px;
+    font-weight: bold;
+}}
+"""
+
+
+# ─── 구분선 헬퍼 ─────────────────────────────────────────────
+def _sep():
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setStyleSheet(f"color: {C['border']}; background-color: {C['border']};")
+    line.setFixedHeight(1)
+    return line
+
+
+def _label(text, color=None, size=12, bold=False):
+    lbl = QLabel(text)
+    style = f"font-size: {size}px;"
+    if color:
+        style += f" color: {color};"
+    if bold:
+        style += " font-weight: bold;"
+    lbl.setStyleSheet(style)
+    return lbl
+
+
+# ─── 메인 윈도우 ─────────────────────────────────────────────
+class UltraCompressorWindow(QMainWindow):
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("⚡ UltraCompressor v3.0")
+        self.setMinimumSize(960, 700)
+        self.resize(1100, 780)
+        self.setStyleSheet(GLOBAL_STYLE)
+
+        self._input_paths: List[str] = []
+        self._current_worker: Optional[QThread] = None
+        self._compress_start_time: float = 0.0
+
+        self._build_ui()
+        self._build_statusbar()
+        self._connect_signals()
+        self._update_ui_state()
+
+    # ────────────────────────────────────────────────────────
+    # UI 구성
+    # ────────────────────────────────────────────────────────
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(12)
+
+        # 제목 헤더
+        root.addWidget(self._build_header())
+        root.addWidget(_sep())
+
+        # 탭
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_compress_tab(),   "🗜 압축")
+        self.tabs.addTab(self._build_extract_tab(),    "📂 압축 해제")
+        self.tabs.addTab(self._build_tools_tab(),      "🔧 도구")
+        self.tabs.addTab(self._build_settings_tab(),   "⚙️ 설정")
+        self.tabs.addTab(self._build_about_tab(),      "ℹ️ 정보")
+        root.addWidget(self.tabs, stretch=1)
+
+        # 전역 진행 영역
+        root.addWidget(_sep())
+        root.addWidget(self._build_progress_area())
+
+    def _build_header(self) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+
+        logo = QLabel("⚡")
+        logo.setStyleSheet("font-size: 32px;")
+        h.addWidget(logo)
+
+        title = QLabel("UltraCompressor")
+        title.setObjectName("title_label")
+        h.addWidget(title)
+
+        ver = QLabel("v3.0")
+        ver.setStyleSheet(f"color: {C['accent']}; font-size: 13px; "
+                          f"font-weight: bold; margin-left: 6px;")
+        h.addWidget(ver)
+        h.addStretch()
+
+        self._status_pill = QLabel("대기 중")
+        self._status_pill.setStyleSheet(f"""
+            background-color: {C['bg_card']};
+            border: 1px solid {C['border']};
+            border-radius: 10px;
+            padding: 3px 12px;
+            color: {C['text_dim']};
+            font-size: 11px;
+        """)
+        h.addWidget(self._status_pill)
+        return w
+
+    # ── 압축 탭 ─────────────────────────────────────────────
+    def _build_compress_tab(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        # 드래그앤드롭 존
+        self.drop_zone = DropZoneWidget()
+        layout.addWidget(self.drop_zone)
+
+        # 파일 목록
+        list_grp = QGroupBox("선택된 파일/폴더")
+        list_layout = QVBoxLayout(list_grp)
+        list_layout.setContentsMargins(8, 8, 8, 8)
+
+        self.file_list = QListWidget()
+        self.file_list.setMaximumHeight(110)
+        self.file_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.file_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.file_list.customContextMenuRequested.connect(self._file_list_menu)
+        list_layout.addWidget(self.file_list)
+
+        fl_row = QHBoxLayout()
+        self.add_file_btn = QPushButton("+ 파일 추가")
+        self.add_file_btn.setObjectName("btn_gray")
+        self.add_dir_btn  = QPushButton("+ 폴더 추가")
+        self.add_dir_btn.setObjectName("btn_gray")
+        self.clear_btn    = QPushButton("전체 삭제")
+        self.clear_btn.setObjectName("btn_gray")
+        fl_row.addWidget(self.add_file_btn)
+        fl_row.addWidget(self.add_dir_btn)
+        fl_row.addStretch()
+        fl_row.addWidget(self.clear_btn)
+        list_layout.addLayout(fl_row)
+        layout.addWidget(list_grp)
+
+        # 설정 2열 레이아웃
+        settings_row = QHBoxLayout()
+
+        # 왼쪽: 압축 설정
+        left_grp = QGroupBox("압축 설정")
+        left_layout = QGridLayout(left_grp)
+        left_layout.setColumnStretch(1, 1)
+
+        left_layout.addWidget(_label("알고리즘"), 0, 0)
+        self.algo_combo = QComboBox()
+        self.algo_combo.addItems([
+            "🤖 AI 자동 추천",
+            "⚡ Zstd Level 22 (최강)",
+            "🔥 Zstd Level 19 (균형)",
+            "🏋 LZMA2 Ultra (최소 크기)",
+            "📦 Gzip (범용)",
+            "🗜 BZ2 (중간)",
+            "📁 Store (무압축)",
+        ])
+        left_layout.addWidget(self.algo_combo, 0, 1)
+
+        left_layout.addWidget(_label("출력 파일"), 1, 0)
+        out_row = QHBoxLayout()
+        self.output_edit = QLineEdit()
+        self.output_edit.setPlaceholderText("자동 설정 (입력하지 않아도 됨)")
+        out_row.addWidget(self.output_edit)
+        self.browse_out_btn = QPushButton("...")
+        self.browse_out_btn.setFixedWidth(36)
+        self.browse_out_btn.setObjectName("btn_gray")
+        out_row.addWidget(self.browse_out_btn)
+        w2 = QWidget()
+        w2.setLayout(out_row)
+        left_layout.addWidget(w2, 1, 1)
+
+        left_layout.addWidget(_label("분할 크기"), 2, 0)
+        split_row = QHBoxLayout()
+        self.split_spin = QSpinBox()
+        self.split_spin.setRange(0, 99999)
+        self.split_spin.setValue(0)
+        self.split_spin.setSuffix(" MB (0=미분할)")
+        split_row.addWidget(self.split_spin)
+        w3 = QWidget()
+        w3.setLayout(split_row)
+        left_layout.addWidget(w3, 2, 1)
+
+        settings_row.addWidget(left_grp)
+
+        # 오른쪽: 암호화
+        right_grp = QGroupBox("암호화 / 옵션")
+        right_layout = QVBoxLayout(right_grp)
+        right_layout.setContentsMargins(8, 12, 8, 8)
+
+        self.pw_widget = PasswordWidget(label="AES-256 비밀번호 (선택)")
+        right_layout.addWidget(self.pw_widget)
+
+        opts_row = QHBoxLayout()
+        self.solid_check   = QCheckBox("솔리드 압축")
+        self.wipe_src_check = QCheckBox("원본 안전 삭제")
+        self.checksum_check = QCheckBox("체크섬 생성")
+        self.checksum_check.setChecked(True)
+        opts_row.addWidget(self.solid_check)
+        opts_row.addWidget(self.wipe_src_check)
+        opts_row.addWidget(self.checksum_check)
+        opts_row.addStretch()
+        right_layout.addLayout(opts_row)
+
+        settings_row.addWidget(right_grp)
+        layout.addLayout(settings_row)
+
+        # AI 분석 결과
+        self.ai_label = QLabel("🤖 AI 분석: 파일을 추가하면 자동으로 최적 설정을 추천합니다")
+        self.ai_label.setStyleSheet(
+            f"background-color: {C['bg_card']}; border: 1px solid {C['border']}; "
+            f"border-radius: 6px; padding: 8px; color: {C['text_dim']}; font-size: 12px;"
+        )
+        layout.addWidget(self.ai_label)
+
+        # 압축 시작 버튼
+        self.compress_btn = QPushButton("🚀 압축 시작")
+        self.compress_btn.setFixedHeight(44)
+        self.compress_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 {C['green_btn']}, stop:1 {C['blue_btn']});
+                color: #fff;
+                font-size: 15px;
+                font-weight: bold;
+                border-radius: 8px;
+                border: none;
+            }}
+            QPushButton:hover {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 {C['green_hover']}, stop:1 {C['blue_hover']});
+            }}
+            QPushButton:disabled {{
+                background: {C['bg_card']};
+                color: {C['text_muted']};
+            }}
+        """)
+        layout.addWidget(self.compress_btn)
+        return w
+
+    # ── 압축 해제 탭 ─────────────────────────────────────────
+    def _build_extract_tab(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        # 드래그앤드롭
+        self.extract_drop = DropZoneWidget()
+        self.extract_drop.main_label.setText(
+            "압축 파일을 드래그하거나 클릭하여 선택"
+        )
+        layout.addWidget(self.extract_drop)
+
+        # 파일 경로
+        path_grp = QGroupBox("압축 파일")
+        path_layout = QHBoxLayout(path_grp)
+        self.extract_path_edit = QLineEdit()
+        self.extract_path_edit.setPlaceholderText("압축 파일 경로...")
+        self.extract_browse_btn = QPushButton("...")
+        self.extract_browse_btn.setFixedWidth(36)
+        self.extract_browse_btn.setObjectName("btn_gray")
+        path_layout.addWidget(self.extract_path_edit)
+        path_layout.addWidget(self.extract_browse_btn)
+        layout.addWidget(path_grp)
+
+        # 출력 폴더
+        out_grp = QGroupBox("출력 폴더")
+        out_layout = QHBoxLayout(out_grp)
+        self.extract_out_edit = QLineEdit()
+        self.extract_out_edit.setPlaceholderText("자동 (압축 파일 위치)")
+        self.extract_out_browse = QPushButton("...")
+        self.extract_out_browse.setFixedWidth(36)
+        self.extract_out_browse.setObjectName("btn_gray")
+        out_layout.addWidget(self.extract_out_edit)
+        out_layout.addWidget(self.extract_out_browse)
+        layout.addWidget(out_grp)
+
+        # 비밀번호 + 옵션
+        opt_row = QHBoxLayout()
+
+        pw_grp = QGroupBox("비밀번호 (암호화된 파일)")
+        pw_layout = QVBoxLayout(pw_grp)
+        self.extract_pw_widget = PasswordWidget(label="비밀번호")
+        pw_layout.addWidget(self.extract_pw_widget)
+        opt_row.addWidget(pw_grp, stretch=2)
+
+        ext_grp = QGroupBox("옵션")
+        ext_layout = QVBoxLayout(ext_grp)
+        self.preview_btn = QPushButton("🔍 내용 미리보기")
+        self.preview_btn.setObjectName("btn_gray")
+        ext_layout.addWidget(self.preview_btn)
+        self.verify_ext_check = QCheckBox("추출 후 체크섬 검증")
+        self.verify_ext_check.setChecked(True)
+        ext_layout.addWidget(self.verify_ext_check)
+        opt_row.addWidget(ext_grp, stretch=1)
+        layout.addLayout(opt_row)
+
+        # 해제 버튼
+        self.extract_btn = QPushButton("📂 압축 해제")
+        self.extract_btn.setFixedHeight(44)
+        self.extract_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 {C['blue_btn']}, stop:1 #1f3a6e);
+                color: #fff; font-size: 15px; font-weight: bold;
+                border-radius: 8px; border: none;
+            }}
+            QPushButton:hover {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 {C['blue_hover']}, stop:1 #2d5bb5);
+            }}
+            QPushButton:disabled {{ background: {C['bg_card']}; color: {C['text_muted']}; }}
+        """)
+        layout.addWidget(self.extract_btn)
+        layout.addStretch()
+        return w
+
+    # ── 도구 탭 ──────────────────────────────────────────────
+    def _build_tools_tab(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        # 체크섬
+        cs_grp = QGroupBox("체크섬 계산 / 검증")
+        cs_layout = QVBoxLayout(cs_grp)
+        cs_path_row = QHBoxLayout()
+        self.cs_path_edit = QLineEdit()
+        self.cs_path_edit.setPlaceholderText("파일 경로...")
+        self.cs_browse_btn = QPushButton("📂")
+        self.cs_browse_btn.setFixedWidth(36)
+        self.cs_browse_btn.setObjectName("btn_gray")
+        cs_path_row.addWidget(self.cs_path_edit)
+        cs_path_row.addWidget(self.cs_browse_btn)
+        cs_layout.addLayout(cs_path_row)
+
+        cs_opt_row = QHBoxLayout()
+        self.cs_crc32  = QCheckBox("CRC32");  self.cs_crc32.setChecked(True)
+        self.cs_md5    = QCheckBox("MD5");    self.cs_md5.setChecked(True)
+        self.cs_sha256 = QCheckBox("SHA256"); self.cs_sha256.setChecked(True)
+        self.cs_sha512 = QCheckBox("SHA512")
+        self.cs_calc_btn = QPushButton("계산")
+        self.cs_calc_btn.setObjectName("btn_blue")
+        cs_opt_row.addWidget(self.cs_crc32)
+        cs_opt_row.addWidget(self.cs_md5)
+        cs_opt_row.addWidget(self.cs_sha256)
+        cs_opt_row.addWidget(self.cs_sha512)
+        cs_opt_row.addStretch()
+        cs_opt_row.addWidget(self.cs_calc_btn)
+        cs_layout.addLayout(cs_opt_row)
+
+        self.cs_result = QTextEdit()
+        self.cs_result.setReadOnly(True)
+        self.cs_result.setMaximumHeight(80)
+        self.cs_result.setPlaceholderText("체크섬 결과...")
+        cs_layout.addWidget(self.cs_result)
+        layout.addWidget(cs_grp)
+
+        # 안전 삭제
+        wipe_grp = QGroupBox("DoD 7패스 안전 삭제")
+        wipe_layout = QVBoxLayout(wipe_grp)
+        wipe_path_row = QHBoxLayout()
+        self.wipe_path_edit = QLineEdit()
+        self.wipe_path_edit.setPlaceholderText("삭제할 파일 경로...")
+        self.wipe_browse_btn = QPushButton("📂")
+        self.wipe_browse_btn.setFixedWidth(36)
+        self.wipe_browse_btn.setObjectName("btn_gray")
+        self.wipe_btn = QPushButton("🔥 안전 삭제")
+        self.wipe_btn.setObjectName("btn_red")
+        wipe_path_row.addWidget(self.wipe_path_edit)
+        wipe_path_row.addWidget(self.wipe_browse_btn)
+        wipe_path_row.addWidget(self.wipe_btn)
+        wipe_layout.addLayout(wipe_path_row)
+        wipe_layout.addWidget(QLabel(
+            "경고: DoD 5220.22-M 7패스 덮어쓰기로 복구 불가능하게 삭제됩니다"
+        ))
+        layout.addWidget(wipe_grp)
+
+        # 컨텍스트 메뉴 등록
+        menu_grp = QGroupBox("Windows 탐색기 우클릭 메뉴")
+        menu_layout = QHBoxLayout(menu_grp)
+        self.reg_menu_btn   = QPushButton("✅ 메뉴 등록")
+        self.reg_menu_btn.setObjectName("btn_blue")
+        self.unreg_menu_btn = QPushButton("❌ 메뉴 제거")
+        self.unreg_menu_btn.setObjectName("btn_gray")
+        menu_layout.addWidget(self.reg_menu_btn)
+        menu_layout.addWidget(self.unreg_menu_btn)
+        menu_layout.addWidget(QLabel(
+            "(관리자 권한 필요 - register_menu.bat을 관리자로 실행)"
+        ))
+        menu_layout.addStretch()
+        layout.addWidget(menu_grp)
+
+        layout.addStretch()
+        return w
+
+    # ── 설정 탭 ──────────────────────────────────────────────
+    def _build_settings_tab(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        perf_grp = QGroupBox("성능 설정")
+        perf_layout = QGridLayout(perf_grp)
+        perf_layout.setColumnStretch(1, 1)
+
+        import multiprocessing
+        cpu = multiprocessing.cpu_count()
+
+        perf_layout.addWidget(_label("스레드 수"), 0, 0)
+        self.threads_spin = QSpinBox()
+        self.threads_spin.setRange(1, cpu * 2)
+        self.threads_spin.setValue(min(cpu, 16))
+        self.threads_spin.setSuffix(f" (최대 {cpu*2})")
+        perf_layout.addWidget(self.threads_spin, 0, 1)
+
+        perf_layout.addWidget(_label("mmap 임계값"), 1, 0)
+        self.mmap_spin = QSpinBox()
+        self.mmap_spin.setRange(1, 1024)
+        self.mmap_spin.setValue(32)
+        self.mmap_spin.setSuffix(" MB 이상 mmap 사용")
+        perf_layout.addWidget(self.mmap_spin, 1, 1)
+
+        perf_layout.addWidget(_label("청크 크기"), 2, 0)
+        self.chunk_combo = QComboBox()
+        self.chunk_combo.addItems(["4 MB (기본)", "8 MB", "16 MB", "32 MB (대용량)"])
+        perf_layout.addWidget(self.chunk_combo, 2, 1)
+        layout.addWidget(perf_grp)
+
+        sec_grp = QGroupBox("보안 설정")
+        sec_layout = QGridLayout(sec_grp)
+        sec_layout.setColumnStretch(1, 1)
+
+        sec_layout.addWidget(_label("KDF"), 0, 0)
+        self.kdf_combo = QComboBox()
+        try:
+            from argon2.low_level import Type
+            self.kdf_combo.addItem("Argon2id (권장, 최강)")
+        except ImportError:
+            pass
+        self.kdf_combo.addItem("PBKDF2-SHA256 (600k 라운드)")
+        sec_layout.addWidget(self.kdf_combo, 0, 1)
+
+        sec_layout.addWidget(_label("기본 알고리즘"), 1, 0)
+        self.default_algo = QComboBox()
+        self.default_algo.addItems(["AI 자동", "Zstd 22", "LZMA2", "Gzip"])
+        sec_layout.addWidget(self.default_algo, 1, 1)
+        layout.addWidget(sec_grp)
+
+        # 암호화 정보
+        try:
+            from core.crypto import get_crypto_info
+            info = get_crypto_info()
+            info_grp = QGroupBox("현재 암호화 구성")
+            info_layout = QGridLayout(info_grp)
+            info_layout.setColumnStretch(1, 1)
+            for i, (k, v) in enumerate(info.items()):
+                info_layout.addWidget(_label(k, C['text_dim']), i, 0)
+                info_layout.addWidget(_label(str(v), C['text']), i, 1)
+            layout.addWidget(info_grp)
+        except Exception:
+            pass
+
+        layout.addStretch()
+        return w
+
+    # ── 정보 탭 ──────────────────────────────────────────────
+    def _build_about_tab(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        layout.addWidget(_label("⚡ UltraCompressor v3.0",
+                                C['text'], 20, bold=True))
+        layout.addWidget(_label("최고성능 압축 프로그램",
+                                C['text_dim'], 13))
+        layout.addWidget(_sep())
+
+        features = [
+            ("🗜 압축 엔진", "Zstd Level 22 + LZMA2 Ultra 듀얼 엔진"),
+            ("⚡ 멀티코어",  "ThreadPoolExecutor 병렬처리 (최대 16코어)"),
+            ("💾 메모리 I/O", "mmap 메모리맵 + 16MB 청크 스트리밍"),
+            ("🔒 암호화",    "AES-256-GCM + Argon2id KDF (GPU 공격 불가)"),
+            ("📊 AI 분석",   "Shannon 엔트로피 기반 최적 알고리즘 자동 추천"),
+            ("📦 포맷 지원", "ZIP · 7Z · RAR · TAR · GZ · BZ2 · XZ · ZSTD · ALZ · EGG · ULTZ"),
+            ("🪄 분할 압축", "대용량 파일 분할 + Reed-Solomon 복구 레코드"),
+            ("🔥 안전 삭제", "DoD 5220.22-M 7패스 덮어쓰기"),
+            ("✅ 체크섬",    "CRC32 · MD5 · SHA256 · SHA512 검증"),
+        ]
+        for feat, desc in features:
+            row = QHBoxLayout()
+            row.addWidget(_label(feat, C['accent'], 12, bold=True))
+            row.addWidget(_label(desc, C['text'], 12))
+            row.addStretch()
+            layout.addLayout(row)
+
+        layout.addStretch()
+
+        # 라이브러리 상태
+        try:
+            from core.compressor import get_engine_info
+            info = get_engine_info()
+            status = (
+                f"Zstd: {'✅' if info['zstd_available'] else '❌'}  |  "
+                f"CPU: {info['cpu_cores']}코어  |  "
+                f"스레드: {info['recommended_threads']}"
+            )
+            layout.addWidget(_label(status, C['success'], 11))
+        except Exception:
+            pass
+
+        return w
+
+    # ── 진행 영역 ────────────────────────────────────────────
+    def _build_progress_area(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        # 진행 바 + 취소 버튼
+        bar_row = QHBoxLayout()
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setFixedHeight(12)
+        self.progress_bar.setValue(0)
+        bar_row.addWidget(self.progress_bar, stretch=1)
+
+        self.cancel_btn = QPushButton("⏹ 중단")
+        self.cancel_btn.setObjectName("btn_red")
+        self.cancel_btn.setFixedHeight(28)
+        self.cancel_btn.setFixedWidth(80)
+        self.cancel_btn.setEnabled(False)
+        bar_row.addWidget(self.cancel_btn)
+        layout.addLayout(bar_row)
+
+        # 하단 속도 + 상태
+        stats_row = QHBoxLayout()
+        self.speed_label    = QLabel("속도: --")
+        self.eta_label      = QLabel("남은 시간: --")
+        self.percent_label  = QLabel("")
+        stats_row.addWidget(self.speed_label)
+        stats_row.addStretch()
+        stats_row.addWidget(self.percent_label)
+        stats_row.addStretch()
+        stats_row.addWidget(self.eta_label)
+        layout.addLayout(stats_row)
+
+        # 속도 그래프 + 로그 스플리터
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+
+        self.speed_graph = SpeedGraphWidget()
+        splitter.addWidget(self.speed_graph)
+
+        self.log_text = QTextEdit()
+        self.log_text.setReadOnly(True)
+        self.log_text.setMaximumHeight(160)
+        self.log_text.setPlaceholderText("작업 로그...")
+        self.log_text.setFont(QFont("Consolas", 10))
+        splitter.addWidget(self.log_text)
+
+        splitter.setSizes([500, 300])
+        layout.addWidget(splitter)
+        return w
+
+    def _build_statusbar(self):
+        sb = QStatusBar()
+        self.setStatusBar(sb)
+        self._sb_label = QLabel("준비")
+        sb.addWidget(self._sb_label)
+
+    # ────────────────────────────────────────────────────────
+    # 시그널 연결
+    # ────────────────────────────────────────────────────────
+    def _connect_signals(self):
+        # 드래그앤드롭
+        self.drop_zone.files_dropped.connect(self._on_files_dropped)
+        self.extract_drop.files_dropped.connect(self._on_extract_files_dropped)
+
+        # 파일 추가 버튼
+        self.add_file_btn.clicked.connect(self._add_files)
+        self.add_dir_btn.clicked.connect(self._add_dir)
+        self.clear_btn.clicked.connect(self._clear_files)
+        self.browse_out_btn.clicked.connect(self._browse_output)
+
+        # 압축
+        self.compress_btn.clicked.connect(self._start_compress)
+
+        # 압축 해제
+        self.extract_browse_btn.clicked.connect(self._browse_extract)
+        self.extract_out_browse.clicked.connect(self._browse_extract_out)
+        self.extract_btn.clicked.connect(self._start_extract)
+        self.preview_btn.clicked.connect(self._preview_archive)
+
+        # 도구
+        self.cs_browse_btn.clicked.connect(self._browse_checksum)
+        self.cs_calc_btn.clicked.connect(self._calc_checksum)
+        self.wipe_browse_btn.clicked.connect(self._browse_wipe)
+        self.wipe_btn.clicked.connect(self._start_wipe)
+        self.reg_menu_btn.clicked.connect(self._register_menu)
+        self.unreg_menu_btn.clicked.connect(self._unregister_menu)
+
+        # 취소
+        self.cancel_btn.clicked.connect(self._cancel_task)
+
+    # ────────────────────────────────────────────────────────
+    # 이벤트 핸들러
+    # ────────────────────────────────────────────────────────
+    def _on_files_dropped(self, paths: List[str]):
+        self._add_to_list(paths)
+
+    def _on_extract_files_dropped(self, paths: List[str]):
+        if paths:
+            self.extract_path_edit.setText(paths[0])
+
+    def _add_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "파일 선택", filter="모든 파일 (*.*)"
+        )
+        self._add_to_list(paths)
+
+    def _add_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "폴더 선택")
+        if d:
+            self._add_to_list([d])
+
+    def _add_to_list(self, paths: List[str]):
+        for p in paths:
+            if p not in self._input_paths:
+                self._input_paths.append(p)
+                item = QListWidgetItem(
+                    f"{'📁' if Path(p).is_dir() else '📄'} {Path(p).name}"
+                )
+                item.setData(Qt.ItemDataRole.UserRole, p)
+                item.setToolTip(p)
+                self.file_list.addItem(item)
+        self._update_ui_state()
+        self._trigger_analysis()
+
+    def _clear_files(self):
+        self._input_paths.clear()
+        self.file_list.clear()
+        self.drop_zone.set_files([])
+        self._update_ui_state()
+
+    def _file_list_menu(self, pos):
+        item = self.file_list.itemAt(pos)
+        if not item:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(f"""
+            QMenu {{ background: {C['bg_alt']}; border: 1px solid {C['border']}; }}
+            QMenu::item {{ padding: 6px 20px; color: {C['text']}; }}
+            QMenu::item:selected {{ background: {C['bg_card']}; }}
+        """)
+        rm_act = menu.addAction("❌ 목록에서 제거")
+        act = menu.exec(self.file_list.mapToGlobal(pos))
+        if act == rm_act:
+            path = item.data(Qt.ItemDataRole.UserRole)
+            self._input_paths = [p for p in self._input_paths if p != path]
+            row = self.file_list.row(item)
+            self.file_list.takeItem(row)
+            self._update_ui_state()
+
+    def _browse_output(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "출력 파일 저장",
+            filter="UltraCompressor (*.ultz);;모든 파일 (*.*)"
+        )
+        if path:
+            self.output_edit.setText(path)
+
+    def _browse_extract(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "압축 파일 선택",
+            filter=(
+                "압축 파일 (*.zip *.7z *.rar *.tar *.gz *.bz2 *.xz *.zst *.ultz *.alz *.egg);;"
+                "모든 파일 (*.*)"
+            )
+        )
+        if path:
+            self.extract_path_edit.setText(path)
+
+    def _browse_extract_out(self):
+        d = QFileDialog.getExistingDirectory(self, "출력 폴더")
+        if d:
+            self.extract_out_edit.setText(d)
+
+    def _browse_checksum(self):
+        path, _ = QFileDialog.getOpenFileName(self, "파일 선택")
+        if path:
+            self.cs_path_edit.setText(path)
+
+    def _browse_wipe(self):
+        path, _ = QFileDialog.getOpenFileName(self, "삭제할 파일 선택")
+        if path:
+            self.wipe_path_edit.setText(path)
+
+    # ────────────────────────────────────────────────────────
+    # 압축 실행
+    # ────────────────────────────────────────────────────────
+    def _start_compress(self):
+        if not self._input_paths:
+            QMessageBox.warning(self, "알림", "압축할 파일/폴더를 선택하세요")
+            return
+
+        algo_map = {
+            0: "auto", 1: "zstd", 2: "zstd",
+            3: "lzma",  4: "gzip", 5: "bz2", 6: "store",
+        }
+        algo_idx = self.algo_combo.currentIndex()
+        algo     = algo_map.get(algo_idx, "auto")
+        level    = 22 if algo_idx == 1 else 19
+
+        output = self.output_edit.text().strip()
+        if not output:
+            base   = Path(self._input_paths[0])
+            output = str(base.parent / (base.name + ".ultz"))
+
+        password  = self.pw_widget.get_password_bytes()
+        solid     = self.solid_check.isChecked()
+        split_mb  = self.split_spin.value()
+
+        self._log(f"압축 시작: {len(self._input_paths)}개 파일 → {Path(output).name}")
+        self._log(f"알고리즘: {algo}  레벨: {level}  솔리드: {solid}  "
+                  f"암호화: {'예' if password else '아니오'}")
+
+        worker = CompressionWorker(
+            input_paths=self._input_paths,
+            output_path=output,
+            algorithm=algo,
+            level=level,
+            password=password,
+            solid=solid,
+            split_mb=split_mb,
+        )
+        self._run_worker(worker)
+
+    # ────────────────────────────────────────────────────────
+    # 압축 해제 실행
+    # ────────────────────────────────────────────────────────
+    def _start_extract(self):
+        arch = self.extract_path_edit.text().strip()
+        if not arch or not Path(arch).exists():
+            QMessageBox.warning(self, "알림", "유효한 압축 파일을 선택하세요")
+            return
+
+        out = self.extract_out_edit.text().strip()
+        if not out:
+            out = str(Path(arch).parent / Path(arch).stem)
+
+        password = self.extract_pw_widget.get_password_bytes()
+        self._log(f"압축 해제: {Path(arch).name} → {out}")
+
+        worker = DecompressionWorker(
+            archive_path=arch,
+            output_dir=out,
+            password=password,
+        )
+        self._run_worker(worker)
+
+    def _preview_archive(self):
+        arch = self.extract_path_edit.text().strip()
+        if not arch or not Path(arch).exists():
+            QMessageBox.warning(self, "알림", "압축 파일을 먼저 선택하세요")
+            return
+        password = self.extract_pw_widget.get_password_bytes()
+        try:
+            from gui.preview_dialog import ArchivePreviewDialog
+            dlg = ArchivePreviewDialog(arch, password, self)
+            dlg.exec()
+        except Exception as e:
+            QMessageBox.critical(self, "오류", str(e))
+
+    # ────────────────────────────────────────────────────────
+    # 도구 기능
+    # ────────────────────────────────────────────────────────
+    def _calc_checksum(self):
+        path = self.cs_path_edit.text().strip()
+        if not path or not Path(path).exists():
+            QMessageBox.warning(self, "알림", "파일을 선택하세요")
+            return
+
+        algos = []
+        if self.cs_crc32.isChecked():  algos.append("crc32")
+        if self.cs_md5.isChecked():    algos.append("md5")
+        if self.cs_sha256.isChecked(): algos.append("sha256")
+        if self.cs_sha512.isChecked(): algos.append("sha512")
+
+        self.cs_result.setPlainText("계산 중...")
+        try:
+            from core.checksum import ChecksumVerifier
+            cv     = ChecksumVerifier()
+            result = cv.compute(path, algos)
+            lines  = [f"{k.upper():8s}: {v}" for k, v in result.items()]
+            self.cs_result.setPlainText(
+                f"{Path(path).name}\n" + "\n".join(lines)
+            )
+        except Exception as e:
+            self.cs_result.setPlainText(f"오류: {e}")
+
+    def _start_wipe(self):
+        path = self.wipe_path_edit.text().strip()
+        if not path or not Path(path).exists():
+            QMessageBox.warning(self, "알림", "삭제할 파일을 선택하세요")
+            return
+
+        reply = QMessageBox.question(
+            self, "경고",
+            f"'{Path(path).name}'\n\nDoD 7패스 안전 삭제를 실행하시겠습니까?\n복구 불가능합니다!",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        worker = WipeWorker(paths=[path])
+        worker.finished.connect(
+            lambda ok, msg: QMessageBox.information(self, "완료", msg)
+            if ok else QMessageBox.critical(self, "오류", msg)
+        )
+        worker.start()
+        self._log(f"안전 삭제 시작: {path}")
+
+    def _register_menu(self):
+        from utils.registry import create_reg_bat
+        app_dir = str(Path(__file__).resolve().parent.parent)
+        bat_path = create_reg_bat(app_dir)
+        QMessageBox.information(
+            self, "메뉴 등록 안내",
+            f"register_menu.bat 파일이 생성되었습니다.\n\n"
+            f"{bat_path}\n\n"
+            f"이 파일을 관리자 권한으로 실행하면 탐색기 우클릭 메뉴에 등록됩니다."
+        )
+
+    def _unregister_menu(self):
+        from utils.registry import create_unreg_bat
+        app_dir = str(Path(__file__).resolve().parent.parent)
+        bat_path = create_unreg_bat(app_dir)
+        QMessageBox.information(
+            self, "메뉴 제거 안내",
+            f"unregister_menu.bat 파일이 생성되었습니다.\n\n"
+            f"{bat_path}\n\n"
+            f"이 파일을 관리자 권한으로 실행하면 메뉴가 제거됩니다."
+        )
+
+    # ────────────────────────────────────────────────────────
+    # 워커 관리
+    # ────────────────────────────────────────────────────────
+    def _run_worker(self, worker: QThread):
+        if self._current_worker and self._current_worker.isRunning():
+            QMessageBox.warning(self, "알림", "현재 작업이 진행 중입니다")
+            return
+
+        self._current_worker = worker
+        self._compress_start_time = time.monotonic()
+        self.speed_graph.reset()
+        self.speed_graph.start()
+
+        # 시그널 연결
+        if hasattr(worker, 'progress'):
+            worker.progress.connect(self._on_progress)
+        if hasattr(worker, 'speed'):
+            worker.speed.connect(self._on_speed)
+        if hasattr(worker, 'finished'):
+            worker.finished.connect(self._on_finished)
+        if hasattr(worker, 'log'):
+            worker.log.connect(self._log)
+
+        self._set_busy(True)
+        worker.start()
+
+    def _cancel_task(self):
+        if self._current_worker:
+            if hasattr(self._current_worker, 'cancel'):
+                self._current_worker.cancel()
+            self._log("⏹ 작업 취소 요청됨")
+
+    @pyqtSlot(int, int, str)
+    def _on_progress(self, processed: int, total: int, current_file: str):
+        if total > 0:
+            pct = int(processed / total * 100)
+            self.progress_bar.setValue(pct)
+            self.percent_label.setText(f"{pct}%")
+
+            elapsed = time.monotonic() - self._compress_start_time
+            if processed > 0 and elapsed > 0:
+                rate    = processed / elapsed
+                remain  = (total - processed) / max(rate, 1)
+                m, s    = divmod(int(remain), 60)
+                self.eta_label.setText(f"남은 시간: {m}분 {s:02d}초")
+
+        if current_file:
+            self._sb_label.setText(f"처리 중: {current_file}")
+
+    @pyqtSlot(float)
+    def _on_speed(self, speed: float):
+        self.speed_label.setText(f"속도: {speed:.1f} MB/s")
+        self.speed_graph.add_speed(speed)
+
+    @pyqtSlot(bool, str, object)
+    def _on_finished(self, success: bool, message: str, result):
+        self.speed_graph.stop()
+        self._set_busy(False)
+        self.progress_bar.setValue(100 if success else 0)
+
+        elapsed = time.monotonic() - self._compress_start_time
+
+        if success:
+            self._log(f"✅ {message}")
+            self._sb_label.setText(f"완료 ({elapsed:.1f}초)")
+            self._set_status_pill("완료", C['success'])
+
+            if hasattr(result, 'original_size') and result.original_size > 0:
+                self._log(
+                    f"   원본: {result.original_size/1024/1024:.1f} MB  →  "
+                    f"압축: {result.compressed_size/1024/1024:.1f} MB  "
+                    f"({result.ratio_pct:.1f}% 절감)  "
+                    f"{result.speed_mbps:.1f} MB/s"
+                )
+
+            # 원본 안전 삭제
+            if (hasattr(self, 'wipe_src_check') and
+                    self.wipe_src_check.isChecked() and
+                    hasattr(result, 'output_path')):
+                for p in self._input_paths:
+                    if Path(p).is_file():
+                        from core.crypto import SecureWiper
+                        SecureWiper().wipe_file(p)
+                        self._log(f"   안전 삭제: {Path(p).name}")
+        else:
+            self._log(f"❌ {message}")
+            self._sb_label.setText("오류 발생")
+            self._set_status_pill("오류", C['error'])
+
+        self._current_worker = None
+
+    # ────────────────────────────────────────────────────────
+    # AI 분석 트리거
+    # ────────────────────────────────────────────────────────
+    def _trigger_analysis(self):
+        if not self._input_paths:
+            return
+        worker = AnalysisWorker(self._input_paths)
+        worker.analysis_done.connect(self._on_analysis_done)
+        worker.error.connect(lambda e: None)
+        worker.start()
+
+    @pyqtSlot(dict)
+    def _on_analysis_done(self, result: dict):
+        algo  = result.get("algorithm", "auto")
+        lvl   = result.get("level", 19)
+        solid = result.get("solid", False)
+        note  = result.get("note", "")
+        msg   = (f"🤖 AI 추천: <b>{algo}</b> Lv{lvl}"
+                 f"{'  솔리드 압축 권장' if solid else ''}  |  {note}")
+        self.ai_label.setText(msg)
+        self.ai_label.setStyleSheet(
+            f"background-color: {C['bg_card']}; border: 1px solid {C['accent']}; "
+            f"border-radius: 6px; padding: 8px; color: {C['accent']}; font-size: 12px;"
+        )
+
+    # ────────────────────────────────────────────────────────
+    # UI 상태 관리
+    # ────────────────────────────────────────────────────────
+    def _update_ui_state(self):
+        has_files = bool(self._input_paths)
+        self.compress_btn.setEnabled(has_files)
+        self.clear_btn.setEnabled(has_files)
+
+    def _set_busy(self, busy: bool):
+        self.compress_btn.setEnabled(not busy)
+        self.extract_btn.setEnabled(not busy)
+        self.cancel_btn.setEnabled(busy)
+        if busy:
+            self._set_status_pill("작업 중", C['warning'])
+        else:
+            self._update_ui_state()
+            self._set_status_pill("대기 중", C['text_dim'])
+
+    def _set_status_pill(self, text: str, color: str):
+        self._status_pill.setText(text)
+        self._status_pill.setStyleSheet(f"""
+            background-color: {C['bg_card']};
+            border: 1px solid {color};
+            border-radius: 10px;
+            padding: 3px 12px;
+            color: {color};
+            font-size: 11px;
+        """)
+
+    def _log(self, msg: str):
+        t = time.strftime("%H:%M:%S")
+        self.log_text.append(f"[{t}] {msg}")
+        # 자동 스크롤
+        cursor = self.log_text.textCursor()
+        from PyQt6.QtGui import QTextCursor
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        self.log_text.setTextCursor(cursor)
+
+    # ────────────────────────────────────────────────────────
+    # 드래그앤드롭 (메인 윈도우)
+    # ────────────────────────────────────────────────────────
+    def dragEnterEvent(self, event: QDragEnterEvent):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent):
+        paths = [u.toLocalFile() for u in event.mimeData().urls()
+                 if u.toLocalFile()]
+        if paths:
+            self._add_to_list(paths)
+
+    # ────────────────────────────────────────────────────────
+    # 외부 CLI 파일 처리
+    # ────────────────────────────────────────────────────────
+    def open_files_from_args(self, paths: List[str]):
+        """sys.argv로 전달된 파일 처리"""
+        from pathlib import Path
+        archives = [p for p in paths if Path(p).suffix.lower() in {
+            '.zip', '.7z', '.rar', '.tar', '.gz', '.bz2', '.xz',
+            '.zst', '.ultz', '.alz', '.egg', '.tbz2', '.txz', '.tgz',
+        }]
+        others = [p for p in paths if p not in archives]
+
+        if archives:
+            self.tabs.setCurrentIndex(1)  # 압축 해제 탭
+            self.extract_path_edit.setText(archives[0])
+        if others:
+            self.tabs.setCurrentIndex(0)  # 압축 탭
+            self._add_to_list(others)

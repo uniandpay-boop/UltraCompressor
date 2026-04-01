@@ -1,0 +1,33 @@
+# UltraCompressor v3.0 - Python 의존성
+# Python 3.8+ 필요 (3.10+ 권장)
+
+# GUI
+PyQt6>=6.4.0
+
+# 압축 엔진
+zstandard>=0.21.0       # Zstd Level 1-22
+lz4>=4.0.0              # LZ4 고속 압축
+
+# 압축 포맷 지원
+py7zr>=0.21.0           # 7z 압축/해제
+rarfile>=4.0            # RAR 압축 해제
+
+# 암호화
+pycryptodome>=3.18.0    # AES-256-GCM
+argon2-cffi>=21.3.0     # Argon2id KDF (메모리 하드)
+
+# 오류 복구
+reedsolo>=1.7.0         # Reed-Solomon 오류 수정 코드
+
+# 실시간 그래프
+pyqtgraph>=0.13.0       # 고성능 실시간 그래프
+
+# 시스템
+psutil>=5.9.0           # CPU/메모리 모니터링
+numpy>=1.24.0           # pyqtgraph 의존성
+
+# WebDAV (가상 드라이브 선택적)
+# wsgidav>=4.3.0
+
+# 참고: unalz 패키지는 ALZ/EGG 포맷 지원 향상에 필요하지만 선택적
+# pip install unalz  (설치 실패 시 7-Zip CLI 대체 사용)
